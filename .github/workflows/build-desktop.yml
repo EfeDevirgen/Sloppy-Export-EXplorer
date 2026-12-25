@@ -24,15 +24,19 @@ jobs:
               src-tauri/target/release/bundle/dmg/*.dmg
 
     runs-on: ${{ matrix.platform }}
+    env:
+      CARGO_INCREMENTAL: 0
+      RUST_BACKTRACE: 1
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: '22'
+          package-manager-cache: false
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -40,16 +44,13 @@ jobs:
       - name: Cache Rust dependencies
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: './src-tauri -> target'
+          workspaces: src-tauri
 
       - name: Install frontend dependencies
         run: npm install
 
-      - name: Generate native app icons (.ico / .icns / PNG)
-        run: npx --yes @tauri-apps/cli@^2 icon src-tauri/app-icon.png
-
       - name: Build native desktop bundle with Tauri v2
-        run: npx --yes @tauri-apps/cli@^2 build
+        run: npx --yes @tauri-apps/cli@2 build --verbose
 
       - name: Upload downloadable installer artifacts
         uses: actions/upload-artifact@v4

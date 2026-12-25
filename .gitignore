@@ -7,4 +7,3 @@ coverage/
 .env*
 !.env.example
 src-tauri/target/
-src-tauri/icons/
