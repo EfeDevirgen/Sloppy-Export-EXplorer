@@ -18,7 +18,13 @@ import {
 } from './instagramParser';
 import { buildOrganizedRestorationZip } from './exportOrganizer';
 import { analyzeFollowingNetwork } from './networkAnalysis';
-import type { FollowingAccount, ProcessingProgress, StatusLogEntry } from '../types/archive';
+import { compareInstagramArchives } from './archiveComparison';
+import type {
+  FollowingAccount,
+  ParsedInstagramArchive,
+  ProcessingProgress,
+  StatusLogEntry,
+} from '../types/archive';
 
 function encodeMojibake(str: string): string {
   const bytes = new TextEncoder().encode(str);
@@ -415,4 +421,194 @@ test('analyzeFollowingNetwork identifies non-followers case-insensitively and gu
   assert.equal(noFollowersResult.hasFollowersData, false);
   assert.equal(noFollowersResult.notFollowingBack.length, 0);
   assert.equal(noFollowersResult.mutuals.length, 0);
+});
+
+test('compareInstagramArchives detects missing following sorted by priority, unreconnected followers, saved links, and posts', () => {
+  const mkAcc = (
+    username: string,
+    relationship: FollowingAccount['relationship'],
+    timestamp = 1768000000
+  ): FollowingAccount => ({
+    id: `${relationship}_${username}`,
+    username,
+    href: `https://www.instagram.com/${username}`,
+    timestamp,
+    relationship,
+  });
+
+  const makeArchive = (
+    username: string,
+    overrides: Partial<ParsedInstagramArchive>
+  ): ParsedInstagramArchive => ({
+    archiveId: `arch_${username}`,
+    fileName: `${username}.zip`,
+    fileSizeBytes: 1024,
+    parsedAt: 1770000000,
+    profile: {
+      username,
+      fullName: username,
+      bio: '',
+      website: '',
+      email: '',
+      phoneNumber: '',
+      dateOfBirth: '',
+      gender: '',
+    },
+    posts: [],
+    archivedPosts: [],
+    stories: [],
+    reels: [],
+    following: [],
+    followers: [],
+    closeFriends: [],
+    savedItems: [],
+    hashtags: [],
+    manifest: [],
+    stats: {
+      totalZipEntries: 5,
+      detectedFormat: 'json',
+      postsCount: 0,
+      archivedPostsCount: 0,
+      storiesCount: 0,
+      reelsCount: 0,
+      mediaLinkedCount: 0,
+      mediaMissingCount: 0,
+      followingCount: 0,
+      followersCount: 0,
+      closeFriendsCount: 0,
+      savedCount: 0,
+      encodingFixesCount: 0,
+    },
+    ...overrides,
+  });
+
+  const oldArchive = makeArchive('old.account', {
+    following: [
+      mkAcc('regular.page', 'following', 1770000000),
+      mkAcc('best.friend', 'following', 1760000000),
+      mkAcc('old.mutual', 'following', 1765000000),
+      mkAcc('Already.Followed', 'following', 1769000000),
+    ],
+    followers: [
+      mkAcc('best.friend', 'follower'),
+      mkAcc('old.mutual', 'follower'),
+      mkAcc('reconnected.fan', 'follower'),
+    ],
+    closeFriends: [mkAcc('best.friend', 'close_friend')],
+    savedItems: [
+      {
+        id: 's1',
+        title: 'creator.one',
+        collectionName: 'All Saved',
+        href: 'https://www.instagram.com/p/ABC123/',
+        timestamp: 1768000000,
+      },
+      {
+        id: 's2',
+        title: 'creator.two',
+        collectionName: 'Design',
+        href: 'https://www.instagram.com/p/XYZ789/',
+        timestamp: 1769000000,
+      },
+    ],
+    posts: [
+      {
+        id: 'p1',
+        category: 'post',
+        caption: 'Morning coffee in Portland ☕️',
+        creationTimestamp: 1768000000,
+        media: [],
+        isCarousel: false,
+        sourceFile: 'posts_1.json',
+      },
+      {
+        id: 'p2',
+        category: 'post',
+        caption: 'Unreposted sunset trail photo',
+        creationTimestamp: 1769000000,
+        media: [],
+        isCarousel: false,
+        sourceFile: 'posts_1.json',
+      },
+    ],
+  });
+
+  const newArchive = makeArchive('new.account', {
+    following: [
+      mkAcc('already.followed', 'following', 1775000000),
+      mkAcc('brand.new.follow', 'following', 1776000000),
+    ],
+    followers: [mkAcc('reconnected.fan', 'follower', 1775000000)],
+    closeFriends: [],
+    savedItems: [
+      {
+        id: 'ns1',
+        title: 'creator.one',
+        collectionName: 'All Saved',
+        href: 'https://instagram.com/p/abc123',
+        timestamp: 1775000000,
+      },
+    ],
+    posts: [
+      {
+        id: 'np1',
+        category: 'post',
+        caption: '  Morning   coffee in Portland ☕️ ',
+        creationTimestamp: 1775000000,
+        media: [],
+        isCarousel: false,
+        sourceFile: 'posts_1.json',
+      },
+    ],
+  });
+
+  const diff = compareInstagramArchives(oldArchive, newArchive);
+
+  // Missing following sorted by priority: Close Friend -> Old Mutual -> Regular
+  assert.deepEqual(
+    diff.missingFollowing.map((a) => a.username),
+    ['best.friend', 'old.mutual', 'regular.page']
+  );
+  assert.equal(diff.missingFollowing[0].wasOldCloseFriend, true);
+  assert.equal(diff.missingFollowing[1].wasOldMutual, true);
+
+  // Case-insensitive match for already followed
+  assert.deepEqual(
+    diff.alreadyFollowed.map((a) => a.username),
+    ['Already.Followed']
+  );
+  assert.deepEqual(
+    diff.newOnlyFollowing.map((a) => a.username),
+    ['brand.new.follow']
+  );
+
+  // Followers recovery
+  assert.deepEqual(
+    diff.unreconnectedFollowers.map((a) => a.username),
+    ['best.friend', 'old.mutual']
+  );
+  assert.deepEqual(
+    diff.reconnectedFollowers.map((a) => a.username),
+    ['reconnected.fan']
+  );
+
+  // Close friends, saved items, and posts
+  assert.deepEqual(
+    diff.missingCloseFriends.map((a) => a.username),
+    ['best.friend']
+  );
+  assert.deepEqual(
+    diff.missingSavedItems.map((s) => s.title),
+    ['creator.two']
+  );
+  assert.deepEqual(
+    diff.missingPosts.map((p) => p.id),
+    ['p2']
+  );
+  assert.deepEqual(
+    diff.matchedPosts.map((p) => p.id),
+    ['p1']
+  );
+  assert.equal(diff.stats.followingMigratedPercent, 25);
+  assert.equal(diff.stats.postsMatchedPercent, 50);
 });

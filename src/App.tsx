@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, Menu, Upload } from 'lucide-react';
 import type {
   ParsedInstagramArchive,
@@ -10,7 +10,11 @@ import type {
 import { formatLogTime } from './utils/encoding';
 import { parseInstagramZip, revokeArchiveObjectUrls } from './utils/instagramParser';
 import { buildOrganizedRestorationZip } from './utils/exportOrganizer';
-import { createSampleInstagramExportZip } from './utils/sampleExport';
+import {
+  createSampleInstagramExportZip,
+  createSampleNewAccountExportZip,
+} from './utils/sampleExport';
+import { compareInstagramArchives } from './utils/archiveComparison';
 import {
   loadRestorationProgress,
   saveRestorationProgress,
@@ -23,6 +27,7 @@ import { StoriesReelsWorkspace } from './components/StoriesReelsWorkspace';
 import { ProfileWorkspace } from './components/ProfileWorkspace';
 import { FollowingWorkspace } from './components/FollowingWorkspace';
 import { SavedWorkspace } from './components/SavedWorkspace';
+import { CompareWorkspace } from './components/CompareWorkspace';
 
 const INITIAL_PROGRESS: ProcessingProgress = {
   phase: 'idle',
@@ -42,13 +47,17 @@ const SECTION_LABELS: Record<WorkspaceSection, string> = {
   profile: 'Profile & Bio',
   following: 'Following List',
   saved: 'Saved & Links',
+  compare: 'Compare Accounts',
 };
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('import');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [archive, setArchive] = useState<ParsedInstagramArchive | null>(null);
+  const [newArchive, setNewArchive] = useState<ParsedInstagramArchive | null>(null);
   const [progress, setProgress] = useState<ProcessingProgress>(INITIAL_PROGRESS);
+  const [newArchiveProgress, setNewArchiveProgress] =
+    useState<ProcessingProgress>(INITIAL_PROGRESS);
   const [logs, setLogs] = useState<StatusLogEntry[]>([]);
   const [restoration, setRestoration] = useState<RestorationProgressMap>({
     restoredPostIds: {},
@@ -56,6 +65,7 @@ export default function App() {
     restoredProfileFields: {},
   });
   const [isLoadingSample, setIsLoadingSample] = useState(false);
+  const [isLoadingSampleNew, setIsLoadingSampleNew] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [windowDragActive, setWindowDragActive] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -86,8 +96,14 @@ export default function App() {
   }, []);
 
   const archiveRef = useRef<ParsedInstagramArchive | null>(null);
+  const newArchiveRef = useRef<ParsedInstagramArchive | null>(null);
+  const activeSectionRef = useRef<WorkspaceSection>(activeSection);
   const dragDepthRef = useRef(0);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    activeSectionRef.current = activeSection;
+  }, [activeSection]);
 
   const appendLog = useCallback((entry: StatusLogEntry) => {
     setLogs((prev) => [...prev, entry]);
@@ -122,6 +138,35 @@ export default function App() {
     [appendLog]
   );
 
+  const processNewAccountZip = useCallback(
+    async (file: File) => {
+      try {
+        const parsed = await parseInstagramZip(
+          file,
+          { fileName: file.name, fileSizeBytes: file.size },
+          {
+            // Keep memory footprint minimal when parsing the comparison archive
+            createObjectUrls: false,
+            yieldBetweenStages: true,
+            onProgress: (nextProgress) => setNewArchiveProgress(nextProgress),
+            onLog: (entry) =>
+              appendLog({
+                ...entry,
+                stage: `Compare · ${entry.stage}`,
+              }),
+          }
+        );
+
+        revokeArchiveObjectUrls(newArchiveRef.current);
+        newArchiveRef.current = parsed;
+        setNewArchive(parsed);
+      } catch {
+        // Error state already reflected in newArchiveProgress
+      }
+    },
+    [appendLog]
+  );
+
   const handleLoadSampleZip = useCallback(async () => {
     setIsLoadingSample(true);
     try {
@@ -131,6 +176,34 @@ export default function App() {
       setIsLoadingSample(false);
     }
   }, [processZipFile]);
+
+  const handleLoadSampleNewZip = useCallback(async () => {
+    setIsLoadingSampleNew(true);
+    try {
+      const sampleFile = await createSampleNewAccountExportZip();
+      await processNewAccountZip(sampleFile);
+    } finally {
+      setIsLoadingSampleNew(false);
+    }
+  }, [processNewAccountZip]);
+
+  const handleClearNewArchive = useCallback(() => {
+    revokeArchiveObjectUrls(newArchiveRef.current);
+    newArchiveRef.current = null;
+    setNewArchive(null);
+    setNewArchiveProgress(INITIAL_PROGRESS);
+  }, []);
+
+  const handleSwapArchives = useCallback(() => {
+    if (!archiveRef.current || !newArchiveRef.current) return;
+    const prevOld = archiveRef.current;
+    const prevNew = newArchiveRef.current;
+    archiveRef.current = prevNew;
+    newArchiveRef.current = prevOld;
+    setArchive(prevNew);
+    setNewArchive(prevOld);
+    setRestoration(loadRestorationProgress(prevNew.archiveId));
+  }, []);
 
   const handleDownloadSampleZip = useCallback(async () => {
     setIsLoadingSample(true);
@@ -199,7 +272,10 @@ export default function App() {
 
   // Revoke object URLs on unmount
   useEffect(() => {
-    return () => revokeArchiveObjectUrls(archiveRef.current);
+    return () => {
+      revokeArchiveObjectUrls(archiveRef.current);
+      revokeArchiveObjectUrls(newArchiveRef.current);
+    };
   }, []);
 
   // Optional ?autostart=1 support to immediately load the sample archive
@@ -236,7 +312,11 @@ export default function App() {
         setWindowDragActive(false);
         const file = e.dataTransfer.files[0];
         if (file) {
-          void processZipFile(file);
+          if (activeSectionRef.current === 'compare' && archiveRef.current) {
+            void processNewAccountZip(file);
+          } else {
+            void processZipFile(file);
+          }
         }
       }
     };
@@ -251,7 +331,7 @@ export default function App() {
       window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('drop', onDrop);
     };
-  }, [processZipFile]);
+  }, [processZipFile, processNewAccountZip]);
 
   const toggleRestoredPost = useCallback((postId: string) => {
     setRestoration((prev) => ({
@@ -283,6 +363,28 @@ export default function App() {
     }));
   }, []);
 
+  const syncMigratedToChecklist = useCallback(
+    (followedUsernames: string[], matchedPostIds: string[]) => {
+      setRestoration((prev) => {
+        const nextRefollowed = { ...prev.refollowedUsernames };
+        for (const u of followedUsernames) nextRefollowed[u] = true;
+        const nextPosts = { ...prev.restoredPostIds };
+        for (const id of matchedPostIds) nextPosts[id] = true;
+        return {
+          ...prev,
+          refollowedUsernames: nextRefollowed,
+          restoredPostIds: nextPosts,
+        };
+      });
+    },
+    []
+  );
+
+  const missingFollowingCount = useMemo(() => {
+    if (!archive || !newArchive) return undefined;
+    return compareInstagramArchives(archive, newArchive).missingFollowing.length;
+  }, [archive, newArchive]);
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#F6F7F9] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Hidden quick file input for header/sidebar upload trigger */}
@@ -304,6 +406,7 @@ export default function App() {
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         archive={archive}
+        missingFollowingCount={missingFollowingCount}
         restoration={restoration}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -423,11 +526,30 @@ export default function App() {
               closeFriends={archive.closeFriends}
               refollowedUsernames={restoration.refollowedUsernames}
               onToggleRefollowed={toggleRefollowedUser}
+              onOpenCompare={() => setActiveSection('compare')}
             />
           )}
 
           {activeSection === 'saved' && archive && (
             <SavedWorkspace items={archive.savedItems} />
+          )}
+
+          {activeSection === 'compare' && archive && (
+            <CompareWorkspace
+              oldArchive={archive}
+              newArchive={newArchive}
+              newArchiveProgress={newArchiveProgress}
+              restoration={restoration}
+              isLoadingSampleNew={isLoadingSampleNew}
+              onSelectNewZipFile={processNewAccountZip}
+              onLoadSampleNewZip={handleLoadSampleNewZip}
+              onClearNewArchive={handleClearNewArchive}
+              onSwapArchives={handleSwapArchives}
+              onToggleRefollowed={toggleRefollowedUser}
+              onToggleRestoredPost={toggleRestoredPost}
+              onSyncMigratedToChecklist={syncMigratedToChecklist}
+              onNavigateSection={setActiveSection}
+            />
           )}
         </main>
       </div>
@@ -443,10 +565,14 @@ export default function App() {
               <Upload className="h-6 w-6" aria-hidden="true" />
             </div>
             <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Drop Instagram export ZIP anywhere
+              {activeSection === 'compare' && archive
+                ? 'Drop New Account Export ZIP to compare'
+                : 'Drop Instagram export ZIP anywhere'}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              ArchiveDesk will unpack posts, captions, stories, profile info, and following lists locally.
+              {activeSection === 'compare' && archive
+                ? 'ArchiveDesk will compare it against your loaded old account to find missing follows, followers, saved links, and posts.'
+                : 'ArchiveDesk will unpack posts, captions, stories, profile info, and following lists locally.'}
             </p>
           </div>
         </div>

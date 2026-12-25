@@ -366,3 +366,178 @@ export async function createSampleInstagramExportZip(): Promise<File> {
     type: 'application/zip',
   });
 }
+
+/**
+ * Constructs a realistic sample export ZIP for the user's NEW Instagram account
+ * (@mira.ceramics.new) that has partially migrated: 2 of 6 followed accounts migrated,
+ * 1 brand-new follow, 1 of 3 old followers reconnected, 1 of 2 close friends migrated,
+ * 1 of 4 saved posts carried over, and 2 of 4 feed posts already reposted.
+ */
+export async function createSampleNewAccountExportZip(): Promise<File> {
+  const zip = new JSZip();
+  const root = zip.folder('instagram-mira.ceramics.new-2026-05-02-export')!;
+
+  // 1. Profile info
+  root.file(
+    'personal_information/personal_information/personal_information.json',
+    JSON.stringify(
+      {
+        profile_user: [
+          {
+            string_map_data: {
+              Username: { value: 'mira.ceramics.new' },
+              Name: { value: encodeLikeInstagramMojibake('Mira Lindström') },
+              Bio: { value: 'New account · Small-batch stoneware in Portland.' },
+              Website: { value: 'https://mirastudio.craft' },
+            },
+          },
+        ],
+      },
+      null,
+      2
+    )
+  );
+
+  // 2. Following list on NEW account (migrated 2 from old + 1 new account)
+  root.file(
+    'connections/followers_and_following/following.json',
+    JSON.stringify(
+      {
+        relationships_following: [
+          {
+            title: 'nordic.clayworks',
+            string_list_data: [
+              {
+                href: 'https://www.instagram.com/_u/nordic.clayworks',
+                value: 'nordic.clayworks',
+                timestamp: 1777500000,
+              },
+            ],
+          },
+          {
+            title: 'kyoto.analog',
+            string_list_data: [
+              {
+                href: 'https://www.instagram.com/_u/kyoto.analog',
+                value: 'kyoto.analog',
+                timestamp: 1777505000,
+              },
+            ],
+          },
+          {
+            title: 'portland.kiln.club',
+            string_list_data: [
+              {
+                href: 'https://www.instagram.com/_u/portland.kiln.club',
+                value: 'portland.kiln.club',
+                timestamp: 1777510000,
+              },
+            ],
+          },
+        ],
+      },
+      null,
+      2
+    )
+  );
+
+  // 3. Followers on NEW account (nordic.clayworks reconnected + 1 new follower; kohi.roasters & elena.films haven't yet)
+  root.file(
+    'connections/followers_and_following/followers_1.json',
+    JSON.stringify(
+      [
+        {
+          string_list_data: [
+            {
+              href: 'https://www.instagram.com/_u/nordic.clayworks',
+              value: 'nordic.clayworks',
+              timestamp: 1777501000,
+            },
+          ],
+        },
+        {
+          string_list_data: [
+            {
+              href: 'https://www.instagram.com/_u/portland.kiln.club',
+              value: 'portland.kiln.club',
+              timestamp: 1777512000,
+            },
+          ],
+        },
+      ],
+      null,
+      2
+    )
+  );
+
+  // 4. Close friends on NEW account (only nordic.clayworks added so far; kohi.roasters missing)
+  root.file(
+    'connections/followers_and_following/close_friends.json',
+    JSON.stringify(
+      {
+        relationships_close_friends: [
+          {
+            title: 'nordic.clayworks',
+            string_list_data: [
+              { href: 'https://www.instagram.com/_u/nordic.clayworks', timestamp: 1777502000 },
+            ],
+          },
+        ],
+      },
+      null,
+      2
+    )
+  );
+
+  // 5. Saved posts on NEW account (1 of 4 carried over)
+  root.file(
+    'your_instagram_activity/saved/saved_posts.json',
+    JSON.stringify(
+      {
+        saved_saved_media: [
+          {
+            title: 'nordic.clayworks',
+            string_map_data: {
+              'Saved on': {
+                href: 'https://www.instagram.com/p/C8xSampleGlaze1/',
+                timestamp: 1777520000,
+              },
+            },
+          },
+        ],
+      },
+      null,
+      2
+    )
+  );
+
+  // 6. Posts already reposted on NEW account (2 of 4 reposted)
+  root.file(
+    'your_instagram_activity/media/posts_1.json',
+    JSON.stringify(
+      [
+        {
+          title: encodeLikeInstagramMojibake(
+            'Fresh stoneware batch drying before the first bisque firing 🏺\nTesting raw iron-speckled clay from the coast this week.\n\n#ceramics #stoneware #studiopottery'
+          ),
+          creation_timestamp: 1777530000,
+          media: [{ uri: 'media/posts/repost_01.jpg', creation_timestamp: 1777530000 }],
+        },
+        {
+          title: encodeLikeInstagramMojibake(
+            'Quiet Tuesday ritual — flat white in the new speckled cup and twenty pages of morning sketches ☕️📓'
+          ),
+          creation_timestamp: 1777535000,
+          media: [{ uri: 'media/posts/repost_02.jpg', creation_timestamp: 1777535000 }],
+        },
+      ],
+      null,
+      2
+    )
+  );
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  return new File([blob], 'instagram-mira.ceramics.new-2026-05-02-export.zip', {
+    type: 'application/zip',
+  });
+}

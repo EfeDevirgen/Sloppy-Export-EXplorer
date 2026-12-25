@@ -150,4 +150,5 @@ export type WorkspaceSection =
   | 'stories_reels'
   | 'profile'
   | 'following'
-  | 'saved';
+  | 'saved'
+  | 'compare';

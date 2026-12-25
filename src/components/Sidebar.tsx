@@ -3,6 +3,7 @@ import {
   Bookmark,
   Clapperboard,
   FolderUp,
+  GitCompareArrows,
   Grid,
   Moon,
   Sun,
@@ -21,6 +22,7 @@ interface SidebarProps {
   activeSection: WorkspaceSection;
   onSelectSection: (section: WorkspaceSection) => void;
   archive: ParsedInstagramArchive | null;
+  missingFollowingCount?: number;
   restoration: RestorationProgressMap;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -33,6 +35,7 @@ export function Sidebar({
   activeSection,
   onSelectSection,
   archive,
+  missingFollowingCount,
   restoration,
   mobileOpen,
   onCloseMobile,
@@ -103,6 +106,13 @@ export function Sidebar({
       label: 'Saved & Links',
       icon: Bookmark,
       count: archive ? totalSaved : undefined,
+      disabled: !archive,
+    },
+    {
+      id: 'compare',
+      label: 'Compare Accounts',
+      icon: GitCompareArrows,
+      count: typeof missingFollowingCount === 'number' ? missingFollowingCount : undefined,
       disabled: !archive,
     },
   ];

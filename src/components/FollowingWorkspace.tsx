@@ -1,5 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Check, CheckCircle2, Copy, Download, ExternalLink, Search } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  GitCompareArrows,
+  Search,
+} from 'lucide-react';
 import type { FollowingAccount } from '../types/archive';
 import { formatIsoDatePrefix, formatTimestamp } from '../utils/encoding';
 import { copyTextToClipboard, triggerBlobDownload } from '../utils/clipboardAndDownload';
@@ -11,6 +19,7 @@ interface FollowingWorkspaceProps {
   closeFriends: FollowingAccount[];
   refollowedUsernames: Record<string, boolean>;
   onToggleRefollowed: (username: string) => void;
+  onOpenCompare?: () => void;
 }
 
 type NetworkDataset =
@@ -27,6 +36,7 @@ export function FollowingWorkspace({
   closeFriends,
   refollowedUsernames,
   onToggleRefollowed,
+  onOpenCompare,
 }: FollowingWorkspaceProps) {
   const [dataset, setDataset] = useState<NetworkDataset>('following');
   const [search, setSearch] = useState('');
@@ -122,36 +132,49 @@ export function FollowingWorkspace({
           </p>
         </div>
 
-        {activeList.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenCompare && (
             <button
               type="button"
-              onClick={handleCopyRemaining}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors whitespace-nowrap"
+              onClick={onOpenCompare}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors whitespace-nowrap"
             >
-              {copiedUser === '__bulk__' ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                  <span>Copied Remaining Handles</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-                  <span>Copy Remaining Handles</span>
-                </>
-              )}
+              <GitCompareArrows className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Compare with New Account</span>
             </button>
+          )}
 
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors whitespace-nowrap"
-            >
-              <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-              <span>Download CSV</span>
-            </button>
-          </div>
-        )}
+          {activeList.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={handleCopyRemaining}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors whitespace-nowrap"
+              >
+                {copiedUser === '__bulk__' ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <span>Copied Remaining Handles</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                    <span>Copy Remaining Handles</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                <span>Download CSV</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Dataset tabs: compare Following, Not Following Back, Mutuals, Close Friends & Followers */}
