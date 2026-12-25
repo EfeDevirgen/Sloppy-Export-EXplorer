@@ -1,0 +1,59 @@
+name: Build Desktop App (Windows .exe & macOS .dmg)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            artifact_name: ArchiveDesk-Windows-Installer
+            upload_paths: |
+              src-tauri/target/release/bundle/nsis/*.exe
+              src-tauri/target/release/bundle/msi/*.msi
+              src-tauri/target/release/archivedesk.exe
+          - platform: macos-latest
+            artifact_name: ArchiveDesk-macOS-AppleSilicon
+            upload_paths: |
+              src-tauri/target/release/bundle/dmg/*.dmg
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Generate native app icons (.ico / .icns / PNG)
+        run: npx --yes @tauri-apps/cli@^2 icon src-tauri/app-icon.png
+
+      - name: Build native desktop bundle with Tauri v2
+        run: npx --yes @tauri-apps/cli@^2 build
+
+      - name: Upload downloadable installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.upload_paths }}
+          if-no-files-found: error

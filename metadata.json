@@ -1,0 +1,6 @@
+{
+  "name": "ArchiveDesk",
+  "description": "Desktop workbench for unpacking, organizing, and copying posts, captions, stories, profile info, and following lists from an Instagram ZIP export onto a new account.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ArchiveDesk — Instagram Export Organizer & Account Restorer</title>
+    <meta
+      name="description"
+      content="Desktop workbench for unpacking, organizing, and copying posts, captions, stories, profile info, and following lists from an Instagram ZIP export onto a new account."
+    />
+    <meta property="og:title" content="ArchiveDesk — Instagram Export Organizer & Account Restorer" />
+    <meta
+      property="og:description"
+      content="Drag and drop your Instagram ZIP export to organize posts, fix caption encoding, track restoration progress, and export clean repost-ready folders."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#F6F7F9] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-100 selection:text-blue-900 dark:selection:bg-blue-500/30 dark:selection:text-blue-100">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('archivedesk_theme');
+          if (saved !== 'light') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
