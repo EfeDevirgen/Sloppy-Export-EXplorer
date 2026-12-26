@@ -14,12 +14,13 @@ jobs:
         include:
           - platform: windows-latest
             artifact_name: SEEX-Windows-Installer
+            bundles: nsis
             upload_paths: |
               src-tauri/target/release/bundle/nsis/*.exe
-              src-tauri/target/release/bundle/msi/*.msi
               src-tauri/target/release/seex.exe
           - platform: macos-latest
             artifact_name: SEEX-macOS-AppleSilicon
+            bundles: app
             upload_paths: |
               src-tauri/target/release/bundle/dmg/*.dmg
 
@@ -49,8 +50,27 @@ jobs:
       - name: Install frontend dependencies
         run: npm install
 
+      - name: Generate desktop app icons
+        run: npx --yes @tauri-apps/cli@2 icon src-tauri/app-icon.png
+
       - name: Build native desktop bundle with Tauri v2
-        run: npx --yes @tauri-apps/cli@2 build --verbose
+        run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }} --verbose
+
+      - name: Package macOS DMG (headless hdiutil)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG_STAGE="$(mktemp -d)"
+          cp -R "src-tauri/target/release/bundle/macos/Sloppy Export EXplorer.app" "$DMG_STAGE/"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          mkdir -p src-tauri/target/release/bundle/dmg
+          hdiutil create \
+            -volname "Sloppy Export EXplorer" \
+            -srcfolder "$DMG_STAGE" \
+            -ov -format UDZO \
+            "src-tauri/target/release/bundle/dmg/SEEX-macOS-AppleSilicon.dmg"
+          rm -rf "$DMG_STAGE"
 
       - name: Upload downloadable installer artifacts
         uses: actions/upload-artifact@v4
