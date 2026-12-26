@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, Menu, Upload } from 'lucide-react';
 import type {
+  AppTheme,
   ParsedInstagramArchive,
   ProcessingProgress,
   RestorationProgressMap,
@@ -68,10 +69,14 @@ export default function App() {
   const [isLoadingSampleNew, setIsLoadingSampleNew] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [windowDragActive, setWindowDragActive] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+  const [theme, setTheme] = useState<AppTheme>(() => {
     if (typeof window === 'undefined') return 'dark';
     try {
-      return window.localStorage.getItem('archivedesk_theme') === 'light' ? 'light' : 'dark';
+      const saved =
+        window.localStorage.getItem('seex_theme') ||
+        window.localStorage.getItem('archivedesk_theme');
+      if (saved === 'light' || saved === 'dark' || saved === 'amoled') return saved;
+      return 'dark';
     } catch {
       return 'dark';
     }
@@ -79,21 +84,14 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    root.classList.toggle('dark', theme === 'dark' || theme === 'amoled');
+    root.classList.toggle('amoled', theme === 'amoled');
     try {
-      window.localStorage.setItem('archivedesk_theme', theme);
+      window.localStorage.setItem('seex_theme', theme);
     } catch {
       // ignore storage restrictions
     }
   }, [theme]);
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }, []);
 
   const archiveRef = useRef<ParsedInstagramArchive | null>(null);
   const newArchiveRef = useRef<ParsedInstagramArchive | null>(null);
@@ -215,7 +213,7 @@ export default function App() {
         timestamp: formatLogTime(),
         level: 'info',
         stage: 'Sample',
-        message: `Downloaded ${sampleFile.name} — drag and drop it onto ArchiveDesk to test.`,
+        message: `Downloaded ${sampleFile.name} — drag and drop it onto SEEX to test.`,
       });
     } finally {
       setIsLoadingSample(false);
@@ -380,13 +378,25 @@ export default function App() {
     []
   );
 
+  const markManyRefollowed = useCallback((usernames: string[]) => {
+    if (usernames.length === 0) return;
+    setRestoration((prev) => {
+      const next = { ...prev.refollowedUsernames };
+      for (const u of usernames) next[u] = true;
+      return {
+        ...prev,
+        refollowedUsernames: next,
+      };
+    });
+  }, []);
+
   const missingFollowingCount = useMemo(() => {
     if (!archive || !newArchive) return undefined;
     return compareInstagramArchives(archive, newArchive).missingFollowing.length;
   }, [archive, newArchive]);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F6F7F9] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F6F7F9] dark:bg-[#0B1120] amoled:bg-black text-slate-900 dark:text-slate-100">
       {/* Hidden quick file input for header/sidebar upload trigger */}
       <input
         ref={quickFileInputRef}
@@ -412,7 +422,7 @@ export default function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
         onRequestNewUpload={() => quickFileInputRef.current?.click()}
         theme={theme}
-        onToggleTheme={toggleTheme}
+        onChangeTheme={setTheme}
       />
 
       {/* Main desktop viewport */}
@@ -430,8 +440,11 @@ export default function App() {
             </button>
 
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="hidden sm:inline text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
-                ArchiveDesk
+              <span
+                title="Sloppy Export EXplorer"
+                className="hidden sm:inline text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0"
+              >
+                SEEX
               </span>
               <span className="hidden sm:inline text-slate-300 dark:text-slate-600" aria-hidden="true">
                 /
@@ -526,6 +539,7 @@ export default function App() {
               closeFriends={archive.closeFriends}
               refollowedUsernames={restoration.refollowedUsernames}
               onToggleRefollowed={toggleRefollowedUser}
+              onMarkManyRefollowed={markManyRefollowed}
               onOpenCompare={() => setActiveSection('compare')}
             />
           )}
@@ -546,6 +560,7 @@ export default function App() {
               onClearNewArchive={handleClearNewArchive}
               onSwapArchives={handleSwapArchives}
               onToggleRefollowed={toggleRefollowedUser}
+              onMarkManyRefollowed={markManyRefollowed}
               onToggleRestoredPost={toggleRestoredPost}
               onSyncMigratedToChecklist={syncMigratedToChecklist}
               onNavigateSection={setActiveSection}
@@ -558,7 +573,7 @@ export default function App() {
       {windowDragActive && (
         <div
           aria-live="polite"
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none"
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none"
         >
           <div className="rounded-2xl border-2 border-dashed border-blue-400 bg-white dark:bg-slate-900 px-10 py-8 text-center shadow-xl max-w-md space-y-2">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400">
@@ -571,8 +586,8 @@ export default function App() {
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {activeSection === 'compare' && archive
-                ? 'ArchiveDesk will compare it against your loaded old account to find missing follows, followers, saved links, and posts.'
-                : 'ArchiveDesk will unpack posts, captions, stories, profile info, and following lists locally.'}
+                ? 'SEEX will compare it against your loaded old account to find missing follows, followers, saved links, and posts.'
+                : 'SEEX will unpack posts, captions, stories, profile info, and following lists locally.'}
             </p>
           </div>
         </div>

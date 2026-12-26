@@ -19,6 +19,16 @@ import {
 import { buildOrganizedRestorationZip } from './exportOrganizer';
 import { analyzeFollowingNetwork } from './networkAnalysis';
 import { compareInstagramArchives } from './archiveComparison';
+import {
+  enforceSelectionCap,
+  getNextBatchRange,
+  MAX_SAFE_TAB_SELECTION,
+  parseAccountRangeInput,
+  selectAllWithCap,
+  selectNextBatch,
+  selectRangeWithCap,
+  toggleHandleWithCap,
+} from './clipboardAndDownload';
 import type {
   FollowingAccount,
   ParsedInstagramArchive,
@@ -611,4 +621,130 @@ test('compareInstagramArchives detects missing following sorted by priority, unr
   );
   assert.equal(diff.stats.followingMigratedPercent, 25);
   assert.equal(diff.stats.postsMatchedPercent, 50);
+});
+
+test('selection cap enforces 50-account max by default and unlocks cleanly when overridden', () => {
+  const accounts = Array.from({ length: 65 }, (_, i) => `user_${i + 1}`);
+  assert.equal(MAX_SAFE_TAB_SELECTION, 50);
+
+  // Select All without override stops at 50
+  const capped = selectAllWithCap(accounts, false);
+  assert.equal(capped.capped, true);
+  assert.equal(capped.count, 50);
+  assert.equal(Object.keys(capped.next).length, 50);
+  assert.equal(capped.next['user_50'], true);
+  assert.equal(capped.next['user_51'], undefined);
+
+  // Trying to select a 51st account while capped is blocked
+  const blocked = toggleHandleWithCap(capped.next, 'user_51', accounts, false);
+  assert.equal(blocked.hitCap, true);
+  assert.equal(blocked.next['user_51'], undefined);
+
+  // Deselecting an already-selected account always works
+  const deselected = toggleHandleWithCap(capped.next, 'user_1', accounts, false);
+  assert.equal(deselected.hitCap, false);
+  assert.equal(deselected.next['user_1'], undefined);
+
+  // With cap overridden, Select All picks all 65 accounts
+  const unlimited = selectAllWithCap(accounts, true);
+  assert.equal(unlimited.capped, false);
+  assert.equal(unlimited.count, 65);
+  assert.equal(unlimited.next['user_65'], true);
+
+  // Restoring cap trims selection back to 50
+  const trimmed = enforceSelectionCap(unlimited.next, accounts, 50);
+  assert.equal(Object.keys(trimmed).length, 50);
+  assert.equal(trimmed['user_50'], true);
+  assert.equal(trimmed['user_51'], undefined);
+});
+
+test('selectNextBatch steps cleanly through large account lists 50 at a time', () => {
+  const accounts = Array.from({ length: 120 }, (_, i) => `acct_${i + 1}`);
+
+  // Step 1: 0 selected -> selects 1..50
+  const batch1 = selectNextBatch(accounts, {});
+  assert.equal(batch1.range.startIdx, 0);
+  assert.equal(batch1.range.endIdx, 50);
+  assert.equal(batch1.range.count, 50);
+  assert.equal(batch1.firstUsername, 'acct_1');
+  assert.equal(Object.keys(batch1.next).length, 50);
+  assert.equal(batch1.next['acct_50'], true);
+
+  // Preview next batch is 51..100
+  const preview2 = getNextBatchRange(accounts, batch1.next);
+  assert.equal(preview2.startIdx, 50);
+  assert.equal(preview2.endIdx, 100);
+  assert.equal(preview2.hasNext, true);
+
+  // Step 2: selects 51..100 (replacing 1..50)
+  const batch2 = selectNextBatch(accounts, batch1.next);
+  assert.equal(batch2.range.startIdx, 50);
+  assert.equal(batch2.range.endIdx, 100);
+  assert.equal(batch2.firstUsername, 'acct_51');
+  assert.equal(batch2.next['acct_1'], undefined);
+  assert.equal(batch2.next['acct_51'], true);
+  assert.equal(batch2.next['acct_100'], true);
+
+  // Step 3: final partial batch 101..120
+  const batch3 = selectNextBatch(accounts, batch2.next);
+  assert.equal(batch3.range.startIdx, 100);
+  assert.equal(batch3.range.endIdx, 120);
+  assert.equal(batch3.range.count, 20);
+  assert.equal(batch3.next['acct_100'], undefined);
+  assert.equal(batch3.next['acct_101'], true);
+  assert.equal(batch3.next['acct_120'], true);
+
+  // Step 4: end of list -> no next batch
+  const previewEnd = getNextBatchRange(accounts, batch3.next);
+  assert.equal(previewEnd.hasNext, false);
+  assert.equal(previewEnd.count, 0);
+});
+
+test('selectRangeWithCap parses ranges like 40-56, supports reversed/single values, and respects 50 cap', () => {
+  assert.deepEqual(parseAccountRangeInput('40-56'), { start: 40, end: 56 });
+  assert.deepEqual(parseAccountRangeInput(' 56 - 40 '), { start: 40, end: 56 });
+  assert.deepEqual(parseAccountRangeInput('#12 to #20'), { start: 12, end: 20 });
+  assert.deepEqual(parseAccountRangeInput('42'), { start: 42, end: 42 });
+  assert.equal(parseAccountRangeInput('0-10'), null);
+  assert.equal(parseAccountRangeInput('abc'), null);
+
+  const accounts = Array.from({ length: 120 }, (_, i) => `acct_${i + 1}`);
+
+  // Exact range 40-56 selects 17 accounts inclusive
+  const r1 = selectRangeWithCap(accounts, '40-56', false);
+  assert.equal(r1.ok, true);
+  if (r1.ok) {
+    assert.equal(r1.start, 40);
+    assert.equal(r1.end, 56);
+    assert.equal(r1.count, 17);
+    assert.equal(r1.capped, false);
+    assert.equal(r1.next['acct_39'], undefined);
+    assert.equal(r1.next['acct_40'], true);
+    assert.equal(r1.next['acct_56'], true);
+    assert.equal(r1.next['acct_57'], undefined);
+  }
+
+  // Range > 50 is capped at 50 when not overridden
+  const rCapped = selectRangeWithCap(accounts, '10-80', false);
+  assert.equal(rCapped.ok, true);
+  if (rCapped.ok) {
+    assert.equal(rCapped.start, 10);
+    assert.equal(rCapped.end, 59);
+    assert.equal(rCapped.count, 50);
+    assert.equal(rCapped.capped, true);
+  }
+
+  // Range > 50 selects all when cap is overridden
+  const rOverride = selectRangeWithCap(accounts, '10-80', true);
+  assert.equal(rOverride.ok, true);
+  if (rOverride.ok) {
+    assert.equal(rOverride.start, 10);
+    assert.equal(rOverride.end, 80);
+    assert.equal(rOverride.count, 71);
+    assert.equal(rOverride.capped, false);
+  }
+
+  // Out-of-bounds start returns an error
+  const rErr = selectRangeWithCap(accounts, '150-160', false);
+  assert.equal(rErr.ok, false);
 });

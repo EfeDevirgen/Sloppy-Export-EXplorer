@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ArchiveDesk",
+  "productName": "Sloppy Export EXplorer",
   "version": "1.0.0",
-  "identifier": "app.archivedesk.desktop",
+  "identifier": "app.seex.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:3000",
@@ -12,14 +12,14 @@
   "app": {
     "windows": [
       {
-        "title": "ArchiveDesk",
+        "title": "Sloppy Export EXplorer (SEEX)",
         "width": 1360,
         "height": 860,
         "minWidth": 960,
         "minHeight": 640,
         "center": true,
         "resizable": true,
-        "backgroundColor": "#0B1120",
+        "backgroundColor": "#000000",
         "dragDropEnabled": false
       }
     ],

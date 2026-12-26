@@ -3,15 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ArchiveDesk — Instagram Export Organizer & Account Restorer</title>
+    <title>Sloppy Export EXplorer (SEEX) — Instagram Export Organizer & Account Restorer</title>
     <meta
       name="description"
-      content="Desktop workbench for unpacking, organizing, and copying posts, captions, stories, profile info, and following lists from an Instagram ZIP export onto a new account."
+      content="Desktop workbench for unpacking, organizing, comparing, and copying posts, captions, stories, profile info, and following lists from Instagram ZIP exports."
     />
-    <meta property="og:title" content="ArchiveDesk — Instagram Export Organizer & Account Restorer" />
+    <meta
+      property="og:title"
+      content="Sloppy Export EXplorer (SEEX) — Instagram Export Organizer & Account Restorer"
+    />
     <meta
       property="og:description"
-      content="Drag and drop your Instagram ZIP export to organize posts, fix caption encoding, track restoration progress, and export clean repost-ready folders."
+      content="Drag and drop your Instagram ZIP export to organize posts, fix caption encoding, compare old and new accounts, and restore everything locally."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -22,12 +25,14 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#F6F7F9] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-100 selection:text-blue-900 dark:selection:bg-blue-500/30 dark:selection:text-blue-100">
+  <body class="bg-[#F6F7F9] dark:bg-[#0B1120] amoled:bg-black text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-100 selection:text-blue-900 dark:selection:bg-blue-500/30 dark:selection:text-blue-100">
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('archivedesk_theme');
-          if (saved !== 'light') {
+          var saved = localStorage.getItem('seex_theme') || localStorage.getItem('archivedesk_theme');
+          if (saved === 'amoled') {
+            document.documentElement.classList.add('dark', 'amoled');
+          } else if (saved !== 'light') {
             document.documentElement.classList.add('dark');
           }
         } catch (e) {

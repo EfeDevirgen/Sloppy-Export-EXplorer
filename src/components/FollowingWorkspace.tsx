@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  CheckSquare,
   Copy,
   Download,
   ExternalLink,
@@ -10,8 +11,20 @@ import {
 } from 'lucide-react';
 import type { FollowingAccount } from '../types/archive';
 import { formatIsoDatePrefix, formatTimestamp } from '../utils/encoding';
-import { copyTextToClipboard, triggerBlobDownload } from '../utils/clipboardAndDownload';
+import {
+  copyTextToClipboard,
+  enforceSelectionCap,
+  getNextBatchRange,
+  MAX_SAFE_TAB_SELECTION,
+  openUrlsInNewTabs,
+  selectAllWithCap,
+  selectNextBatch,
+  selectRangeWithCap,
+  toggleHandleWithCap,
+  triggerBlobDownload,
+} from '../utils/clipboardAndDownload';
 import { analyzeFollowingNetwork, normalizeInstagramHandle } from '../utils/networkAnalysis';
+import { BulkSelectionBar } from './BulkSelectionBar';
 
 interface FollowingWorkspaceProps {
   following: FollowingAccount[];
@@ -19,6 +32,7 @@ interface FollowingWorkspaceProps {
   closeFriends: FollowingAccount[];
   refollowedUsernames: Record<string, boolean>;
   onToggleRefollowed: (username: string) => void;
+  onMarkManyRefollowed?: (usernames: string[]) => void;
   onOpenCompare?: () => void;
 }
 
@@ -36,12 +50,17 @@ export function FollowingWorkspace({
   closeFriends,
   refollowedUsernames,
   onToggleRefollowed,
+  onMarkManyRefollowed,
   onOpenCompare,
 }: FollowingWorkspaceProps) {
   const [dataset, setDataset] = useState<NetworkDataset>('following');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FollowingFilter>('all');
   const [copiedUser, setCopiedUser] = useState<string | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedHandles, setSelectedHandles] = useState<Record<string, boolean>>({});
+  const [capOverridden, setCapOverridden] = useState(false);
+  const [openedNotice, setOpenedNotice] = useState<string | null>(null);
 
   const { hasFollowersData, followerSet, closeFriendSet, mutuals, notFollowingBack } = useMemo(
     () => analyzeFollowingNetwork(following, followers, closeFriends),
@@ -78,6 +97,178 @@ export function FollowingWorkspace({
     () => activeList.filter((a) => refollowedUsernames[a.username]).length,
     [activeList, refollowedUsernames]
   );
+
+  const visibleUsernames = useMemo(
+    () => filtered.map((acc) => acc.username),
+    [filtered]
+  );
+
+  const selectedVisibleAccounts = useMemo(
+    () => filtered.filter((acc) => selectedHandles[acc.username]),
+    [filtered, selectedHandles]
+  );
+
+  const maxSelectableCount = capOverridden
+    ? filtered.length
+    : Math.min(filtered.length, MAX_SAFE_TAB_SELECTION);
+
+  const allSelectableSelected =
+    maxSelectableCount > 0 && selectedVisibleAccounts.length >= maxSelectableCount;
+
+  const nextBatch = useMemo(
+    () => getNextBatchRange(visibleUsernames, selectedHandles, MAX_SAFE_TAB_SELECTION),
+    [visibleUsernames, selectedHandles]
+  );
+
+  const handleSelectDataset = (next: NetworkDataset) => {
+    setDataset(next);
+    setSelectedHandles({});
+    setCapOverridden(false);
+    setOpenedNotice(null);
+  };
+
+  const toggleSelectionMode = () => {
+    setSelectionMode((prev) => {
+      if (prev) {
+        setSelectedHandles({});
+        setCapOverridden(false);
+        setOpenedNotice(null);
+      }
+      return !prev;
+    });
+  };
+
+  const toggleSelectAccount = (username: string) => {
+    const result = toggleHandleWithCap(
+      selectedHandles,
+      username,
+      visibleUsernames,
+      capOverridden
+    );
+    if (result.hitCap) {
+      setOpenedNotice(
+        `Selection capped at ${MAX_SAFE_TAB_SELECTION} accounts. Click "Override ${MAX_SAFE_TAB_SELECTION} Cap" to select more.`
+      );
+      return;
+    }
+    setSelectedHandles(result.next);
+    setOpenedNotice(null);
+  };
+
+  const handleToggleSelectAllOnTab = () => {
+    if (allSelectableSelected) {
+      setSelectedHandles({});
+      setOpenedNotice(null);
+      return;
+    }
+    const result = selectAllWithCap(visibleUsernames, capOverridden);
+    setSelectedHandles(result.next);
+    if (result.capped) {
+      setOpenedNotice(
+        `Selected first ${result.count} of ${filtered.length} accounts (safety cap). Click "Override ${MAX_SAFE_TAB_SELECTION} Cap" to select all ${filtered.length}.`
+      );
+    } else {
+      setOpenedNotice(null);
+    }
+  };
+
+  const handleSelectNextBatch = () => {
+    const result = selectNextBatch(visibleUsernames, selectedHandles, MAX_SAFE_TAB_SELECTION);
+    if (!result.range.hasNext) return;
+    setSelectedHandles(result.next);
+    setOpenedNotice(
+      `Selected accounts #${result.range.startIdx + 1}–#${result.range.endIdx} of ${filtered.length}.`
+    );
+    if (result.firstUsername && typeof document !== 'undefined') {
+      const row = document.querySelector<HTMLElement>(
+        `[data-account-row="${CSS.escape(result.firstUsername)}"]`
+      );
+      row?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+
+  const handleSelectRange = (rangeInput: string): boolean => {
+    const result = selectRangeWithCap(
+      visibleUsernames,
+      rangeInput,
+      capOverridden,
+      MAX_SAFE_TAB_SELECTION
+    );
+    if (!result.ok) {
+      setOpenedNotice(result.error);
+      return false;
+    }
+    setSelectedHandles(result.next);
+    if (result.capped) {
+      setOpenedNotice(
+        `Range capped to #${result.start}–#${result.end} (${result.count} max). Click "Override ${MAX_SAFE_TAB_SELECTION} Cap" to select through #${result.requestedEnd}.`
+      );
+    } else {
+      setOpenedNotice(
+        result.start === result.end
+          ? `Selected account #${result.start}.`
+          : `Selected accounts #${result.start}–#${result.end} (${result.count}).`
+      );
+    }
+    if (result.firstUsername && typeof document !== 'undefined') {
+      const row = document.querySelector<HTMLElement>(
+        `[data-account-row="${CSS.escape(result.firstUsername)}"]`
+      );
+      row?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    return true;
+  };
+
+  const handleToggleOverrideCap = () => {
+    setCapOverridden((prev) => {
+      const nextOverridden = !prev;
+      if (!nextOverridden) {
+        setSelectedHandles((curr) =>
+          enforceSelectionCap(curr, visibleUsernames, MAX_SAFE_TAB_SELECTION)
+        );
+      }
+      setOpenedNotice(null);
+      return nextOverridden;
+    });
+  };
+
+  const handleOpenSelectedTabs = () => {
+    const accountsToOpen = capOverridden
+      ? selectedVisibleAccounts
+      : selectedVisibleAccounts.slice(0, MAX_SAFE_TAB_SELECTION);
+    const urls = accountsToOpen.map((a) => a.href).filter(Boolean);
+    const count = openUrlsInNewTabs(urls);
+    if (count > 0) {
+      setOpenedNotice(
+        count > 1
+          ? `Opened ${count} profiles in new tabs (if your browser blocked extras, allow pop-ups for this site)`
+          : 'Opened 1 profile in a new tab'
+      );
+      setTimeout(() => setOpenedNotice(null), 5000);
+    }
+  };
+
+  const handleCopySelected = async () => {
+    const text = selectedVisibleAccounts.map((a) => `@${a.username}`).join('\n');
+    if (!text) return;
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedUser('__selected__');
+      setTimeout(() => setCopiedUser(null), 1600);
+    }
+  };
+
+  const handleMarkSelectedRefollowed = () => {
+    const names = selectedVisibleAccounts.map((a) => a.username);
+    if (names.length === 0) return;
+    if (onMarkManyRefollowed) {
+      onMarkManyRefollowed(names);
+    } else {
+      for (const name of names) {
+        if (!refollowedUsernames[name]) onToggleRefollowed(name);
+      }
+    }
+  };
 
   const handleCopyHandle = async (username: string) => {
     const ok = await copyTextToClipboard(`@${username}`);
@@ -133,6 +324,21 @@ export function FollowingWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {activeList.length > 0 && (
+            <button
+              type="button"
+              onClick={toggleSelectionMode}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                selectionMode
+                  ? 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700'
+                  : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80'
+              }`}
+            >
+              <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{selectionMode ? 'Done Selecting' : 'Select Accounts'}</span>
+            </button>
+          )}
+
           {onOpenCompare && (
             <button
               type="button"
@@ -201,7 +407,7 @@ export function FollowingWorkspace({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setDataset(tab.id)}
+              onClick={() => handleSelectDataset(tab.id)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 dataset === tab.id
                   ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -240,6 +446,27 @@ export function FollowingWorkspace({
           ))}
         </div>
       </div>
+
+      {/* Multi-Select Action Bar */}
+      {selectionMode && filtered.length > 0 && (
+        <BulkSelectionBar
+          visibleCount={filtered.length}
+          selectedCount={selectedVisibleAccounts.length}
+          allSelectableSelected={allSelectableSelected}
+          nextBatch={nextBatch}
+          capOverridden={capOverridden}
+          copiedSelected={copiedUser === '__selected__'}
+          notice={openedNotice}
+          onToggleSelectAll={handleToggleSelectAllOnTab}
+          onSelectNextBatch={handleSelectNextBatch}
+          onSelectRange={handleSelectRange}
+          onToggleOverrideCap={handleToggleOverrideCap}
+          onOpenSelected={handleOpenSelectedTabs}
+          onCopySelected={handleCopySelected}
+          onMarkSelectedRefollowed={handleMarkSelectedRefollowed}
+          onClose={toggleSelectionMode}
+        />
+      )}
 
       {/* Search */}
       <div className="relative">
@@ -290,6 +517,18 @@ export function FollowingWorkspace({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 text-xs font-medium text-slate-500 dark:text-slate-400">
+                {selectionMode && (
+                  <th className="py-2.5 pl-4 pr-2 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allSelectableSelected}
+                      onChange={handleToggleSelectAllOnTab}
+                      aria-label="Select all accounts on this tab"
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-red-600 cursor-pointer align-middle"
+                    />
+                  </th>
+                )}
+                <th className="py-2.5 pl-4 pr-2 w-12 text-right font-mono">#</th>
                 <th className="py-2.5 px-4">Account</th>
                 <th className="py-2.5 px-4">Connection</th>
                 <th className="py-2.5 px-4 text-right">Date</th>
@@ -297,9 +536,10 @@ export function FollowingWorkspace({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
-              {filtered.map((acc) => {
+              {filtered.map((acc, index) => {
                 const key = normalizeInstagramHandle(acc.username);
                 const isDone = Boolean(refollowedUsernames[acc.username]);
+                const isSelected = Boolean(selectedHandles[acc.username]);
                 const isMutual = followerSet.has(key);
                 const isClose = closeFriendSet.has(key);
                 const doesNotFollowBack =
@@ -319,10 +559,35 @@ export function FollowingWorkspace({
                 return (
                   <tr
                     key={acc.id}
+                    data-account-row={acc.username}
+                    onClick={selectionMode ? () => toggleSelectAccount(acc.username) : undefined}
                     className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors ${
-                      isDone ? 'bg-emerald-50/20 dark:bg-emerald-500/5' : ''
+                      selectionMode ? 'cursor-pointer' : ''
+                    } ${
+                      isSelected && selectionMode
+                        ? 'bg-red-50/50 dark:bg-red-500/10'
+                        : isDone
+                        ? 'bg-emerald-50/20 dark:bg-emerald-500/5'
+                        : ''
                     }`}
                   >
+                    {selectionMode && (
+                      <td
+                        className="py-2.5 pl-4 pr-2 w-10"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectAccount(acc.username)}
+                          aria-label={`Select @${acc.username}`}
+                          className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-red-600 cursor-pointer align-middle"
+                        />
+                      </td>
+                    )}
+                    <td className="py-2.5 pl-4 pr-2 w-12 text-right font-mono text-xs text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap">
+                      {index + 1}
+                    </td>
                     <td className="py-2.5 px-4 font-mono text-[13px] font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                       @{acc.username}
                     </td>
@@ -338,7 +603,10 @@ export function FollowingWorkspace({
                     <td className="py-2.5 px-4 text-xs text-slate-500 dark:text-slate-400 text-right font-mono tabular-nums whitespace-nowrap">
                       {formatTimestamp(acc.timestamp)}
                     </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    <td
+                      className="py-2.5 px-4 text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <button
                           type="button"

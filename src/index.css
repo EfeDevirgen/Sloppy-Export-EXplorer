@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant amoled (&:where(.amoled, .amoled *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
@@ -23,6 +24,19 @@
     color: #f1f5f9;
     background-color: #0b1120;
     color-scheme: dark;
+  }
+
+  html.amoled,
+  html.amoled body,
+  html.amoled #root {
+    color: #fafafa;
+    background-color: #000000;
+    color-scheme: dark;
+    --color-slate-950: #000000;
+    --color-slate-900: #000000;
+    --color-slate-800: #18181b;
+    --color-slate-700: #27272a;
+    --color-slate-600: #52525b;
   }
 
   h1,

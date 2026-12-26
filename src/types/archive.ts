@@ -152,3 +152,5 @@ export type WorkspaceSection =
   | 'following'
   | 'saved'
   | 'compare';
+
+export type AppTheme = 'light' | 'dark' | 'amoled';

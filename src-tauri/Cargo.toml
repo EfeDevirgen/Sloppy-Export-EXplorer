@@ -1,8 +1,8 @@
 [package]
-name = "archivedesk"
+name = "seex"
 version = "1.0.0"
-description = "ArchiveDesk — Instagram Export Organizer & Account Restorer"
-authors = ["ArchiveDesk"]
+description = "Sloppy Export EXplorer (SEEX) — Instagram Export Organizer & Account Restorer"
+authors = ["SEEX"]
 edition = "2021"
 
 [build-dependencies]

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  CheckSquare,
   Copy,
   Download,
   ExternalLink,
@@ -28,7 +29,19 @@ import {
   type ComparedAccount,
 } from '../utils/archiveComparison';
 import { formatBytes, formatIsoDatePrefix, formatTimestamp } from '../utils/encoding';
-import { copyTextToClipboard, triggerBlobDownload } from '../utils/clipboardAndDownload';
+import {
+  copyTextToClipboard,
+  enforceSelectionCap,
+  getNextBatchRange,
+  MAX_SAFE_TAB_SELECTION,
+  openUrlsInNewTabs,
+  selectAllWithCap,
+  selectNextBatch,
+  selectRangeWithCap,
+  toggleHandleWithCap,
+  triggerBlobDownload,
+} from '../utils/clipboardAndDownload';
+import { BulkSelectionBar } from './BulkSelectionBar';
 
 interface CompareWorkspaceProps {
   oldArchive: ParsedInstagramArchive;
@@ -41,6 +54,7 @@ interface CompareWorkspaceProps {
   onClearNewArchive: () => void;
   onSwapArchives: () => void;
   onToggleRefollowed: (username: string) => void;
+  onMarkManyRefollowed?: (usernames: string[]) => void;
   onToggleRestoredPost: (postId: string) => void;
   onSyncMigratedToChecklist: (followedUsernames: string[], matchedPostIds: string[]) => void;
   onNavigateSection: (section: WorkspaceSection) => void;
@@ -68,6 +82,7 @@ export function CompareWorkspace({
   onClearNewArchive,
   onSwapArchives,
   onToggleRefollowed,
+  onMarkManyRefollowed,
   onToggleRestoredPost,
   onSyncMigratedToChecklist,
   onNavigateSection,
@@ -79,6 +94,10 @@ export function CompareWorkspace({
   const [search, setSearch] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [justSynced, setJustSynced] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedHandles, setSelectedHandles] = useState<Record<string, boolean>>({});
+  const [capOverridden, setCapOverridden] = useState(false);
+  const [openedNotice, setOpenedNotice] = useState<string | null>(null);
 
   const isProcessing =
     newArchiveProgress.phase !== 'idle' &&
@@ -155,6 +174,174 @@ export function CompareWorkspace({
       return `${post.caption} ${post.location || ''}`.toLowerCase().includes(q);
     });
   }, [comparison, search]);
+
+  const visibleUsernames = useMemo(
+    () => activeAccounts.map((acc) => acc.username),
+    [activeAccounts]
+  );
+
+  const selectedVisibleAccounts = useMemo(
+    () => activeAccounts.filter((acc) => selectedHandles[acc.username]),
+    [activeAccounts, selectedHandles]
+  );
+
+  const maxSelectableCount = capOverridden
+    ? activeAccounts.length
+    : Math.min(activeAccounts.length, MAX_SAFE_TAB_SELECTION);
+
+  const allSelectableSelected =
+    maxSelectableCount > 0 && selectedVisibleAccounts.length >= maxSelectableCount;
+
+  const nextBatch = useMemo(
+    () => getNextBatchRange(visibleUsernames, selectedHandles, MAX_SAFE_TAB_SELECTION),
+    [visibleUsernames, selectedHandles]
+  );
+
+  const handleChangeTab = (tab: CompareTab) => {
+    setActiveTab(tab);
+    setSelectedHandles({});
+    setCapOverridden(false);
+    setOpenedNotice(null);
+  };
+
+  const toggleSelectionMode = () => {
+    setSelectionMode((prev) => {
+      if (prev) {
+        setSelectedHandles({});
+        setCapOverridden(false);
+        setOpenedNotice(null);
+      }
+      return !prev;
+    });
+  };
+
+  const toggleSelectAccount = (username: string) => {
+    const result = toggleHandleWithCap(
+      selectedHandles,
+      username,
+      visibleUsernames,
+      capOverridden
+    );
+    if (result.hitCap) {
+      setOpenedNotice(
+        `Selection capped at ${MAX_SAFE_TAB_SELECTION} accounts. Click "Override ${MAX_SAFE_TAB_SELECTION} Cap" to select more.`
+      );
+      return;
+    }
+    setSelectedHandles(result.next);
+    setOpenedNotice(null);
+  };
+
+  const handleToggleSelectAllOnTab = () => {
+    if (allSelectableSelected) {
+      setSelectedHandles({});
+      setOpenedNotice(null);
+      return;
+    }
+    const result = selectAllWithCap(visibleUsernames, capOverridden);
+    setSelectedHandles(result.next);
+    if (result.capped) {
+      setOpenedNotice(
+        `Selected first ${result.count} of ${activeAccounts.length} accounts (safety cap). Click "Override ${MAX_SAFE_TAB_SELECTION} Cap" to select all ${activeAccounts.length}.`
+      );
+    } else {
+      setOpenedNotice(null);
+    }
+  };
+
+  const handleSelectNextBatch = () => {
+    const result = selectNextBatch(visibleUsernames, selectedHandles, MAX_SAFE_TAB_SELECTION);
+    if (!result.range.hasNext) return;
+    setSelectedHandles(result.next);
+    setOpenedNotice(
+      `Selected accounts #${result.range.startIdx + 1}–#${result.range.endIdx} of ${activeAccounts.length}.`
+    );
+    if (result.firstUsername && typeof document !== 'undefined') {
+      const row = document.querySelector<HTMLElement>(
+        `[data-account-row="${CSS.escape(result.firstUsername)}"]`
+      );
+      row?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+
+  const handleSelectRange = (rangeInput: string): boolean => {
+    const result = selectRangeWithCap(
+      visibleUsernames,
+      rangeInput,
+      capOverridden,
+      MAX_SAFE_TAB_SELECTION
+    );
+    if (!result.ok) {
+      setOpenedNotice(result.error);
+      return false;
+    }
+    setSelectedHandles(result.next);
+    if (result.capped) {
+      setOpenedNotice(
+        `Range capped to #${result.start}–#${result.end} (${result.count} max). Click "Override ${MAX_SAFE_TAB_SELECTION} Cap" to select through #${result.requestedEnd}.`
+      );
+    } else {
+      setOpenedNotice(
+        result.start === result.end
+          ? `Selected account #${result.start}.`
+          : `Selected accounts #${result.start}–#${result.end} (${result.count}).`
+      );
+    }
+    if (result.firstUsername && typeof document !== 'undefined') {
+      const row = document.querySelector<HTMLElement>(
+        `[data-account-row="${CSS.escape(result.firstUsername)}"]`
+      );
+      row?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    return true;
+  };
+
+  const handleToggleOverrideCap = () => {
+    setCapOverridden((prev) => {
+      const nextOverridden = !prev;
+      if (!nextOverridden) {
+        setSelectedHandles((curr) =>
+          enforceSelectionCap(curr, visibleUsernames, MAX_SAFE_TAB_SELECTION)
+        );
+      }
+      setOpenedNotice(null);
+      return nextOverridden;
+    });
+  };
+
+  const handleOpenSelectedTabs = () => {
+    const accountsToOpen = capOverridden
+      ? selectedVisibleAccounts
+      : selectedVisibleAccounts.slice(0, MAX_SAFE_TAB_SELECTION);
+    const urls = accountsToOpen.map((a) => a.href).filter(Boolean);
+    const count = openUrlsInNewTabs(urls);
+    if (count > 0) {
+      setOpenedNotice(
+        count > 1
+          ? `Opened ${count} profiles in new tabs (if your browser blocked extras, allow pop-ups for this site)`
+          : 'Opened 1 profile in a new tab'
+      );
+      setTimeout(() => setOpenedNotice(null), 5000);
+    }
+  };
+
+  const handleCopySelected = async () => {
+    const text = selectedVisibleAccounts.map((a) => `@${a.username}`).join('\n');
+    if (!text) return;
+    await handleCopy('__selected__', text);
+  };
+
+  const handleMarkSelectedRefollowed = () => {
+    const names = selectedVisibleAccounts.map((a) => a.username);
+    if (names.length === 0) return;
+    if (onMarkManyRefollowed) {
+      onMarkManyRefollowed(names);
+    } else {
+      for (const name of names) {
+        if (!restoration.refollowedUsernames[name]) onToggleRefollowed(name);
+      }
+    }
+  };
 
   const handleCopy = async (id: string, value: string) => {
     const ok = await copyTextToClipboard(value);
@@ -557,7 +744,7 @@ export function CompareWorkspace({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => handleChangeTab(tab.id)}
                   className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                     activeTab === tab.id
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -623,7 +810,20 @@ export function CompareWorkspace({
             )}
 
             {isAccountTab && activeAccounts.length > 0 && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleSelectionMode}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                    selectionMode
+                      ? 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700'
+                      : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80'
+                  }`}
+                >
+                  <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{selectionMode ? 'Done Selecting' : 'Select Accounts'}</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={handleCopyVisibleHandles}
@@ -693,6 +893,27 @@ export function CompareWorkspace({
             )}
           </div>
 
+          {/* Multi-Select Action Bar for Account Comparison Tabs */}
+          {isAccountTab && selectionMode && activeAccounts.length > 0 && (
+            <BulkSelectionBar
+              visibleCount={activeAccounts.length}
+              selectedCount={selectedVisibleAccounts.length}
+              allSelectableSelected={allSelectableSelected}
+              nextBatch={nextBatch}
+              capOverridden={capOverridden}
+              copiedSelected={copiedId === '__selected__'}
+              notice={openedNotice}
+              onToggleSelectAll={handleToggleSelectAllOnTab}
+              onSelectNextBatch={handleSelectNextBatch}
+              onSelectRange={handleSelectRange}
+              onToggleOverrideCap={handleToggleOverrideCap}
+              onOpenSelected={handleOpenSelectedTabs}
+              onCopySelected={handleCopySelected}
+              onMarkSelectedRefollowed={handleMarkSelectedRefollowed}
+              onClose={toggleSelectionMode}
+            />
+          )}
+
           {/* Account Comparison Table */}
           {isAccountTab && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
@@ -721,6 +942,18 @@ export function CompareWorkspace({
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {selectionMode && (
+                        <th className="py-2.5 pl-4 pr-2 w-10">
+                          <input
+                            type="checkbox"
+                            checked={allSelectableSelected}
+                            onChange={handleToggleSelectAllOnTab}
+                            aria-label="Select all accounts on this tab"
+                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-red-600 cursor-pointer align-middle"
+                          />
+                        </th>
+                      )}
+                      <th className="py-2.5 pl-4 pr-2 w-12 text-right font-mono">#</th>
                       <th className="py-2.5 px-4">Account</th>
                       <th className="py-2.5 px-4">Relationship Context</th>
                       <th className="py-2.5 px-4 text-right">Date</th>
@@ -728,8 +961,9 @@ export function CompareWorkspace({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
-                    {activeAccounts.map((acc) => {
+                    {activeAccounts.map((acc, index) => {
                       const isDone = Boolean(restoration.refollowedUsernames[acc.username]);
+                      const isSelected = Boolean(selectedHandles[acc.username]);
                       const notes: string[] = [];
                       if (acc.wasOldCloseFriend) notes.push('Close Friend');
                       if (acc.wasOldMutual) notes.push('Old Mutual');
@@ -749,12 +983,35 @@ export function CompareWorkspace({
                       return (
                         <tr
                           key={`${activeTab}_${acc.id}`}
+                          data-account-row={acc.username}
+                          onClick={selectionMode ? () => toggleSelectAccount(acc.username) : undefined}
                           className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors ${
-                            isDone && activeTab === 'missing_following'
+                            selectionMode ? 'cursor-pointer' : ''
+                          } ${
+                            isSelected && selectionMode
+                              ? 'bg-red-50/50 dark:bg-red-500/10'
+                              : isDone && activeTab === 'missing_following'
                               ? 'bg-emerald-50/20 dark:bg-emerald-500/5'
                               : ''
                           }`}
                         >
+                          {selectionMode && (
+                            <td
+                              className="py-2.5 pl-4 pr-2 w-10"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleSelectAccount(acc.username)}
+                                aria-label={`Select @${acc.username}`}
+                                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-red-600 cursor-pointer align-middle"
+                              />
+                            </td>
+                          )}
+                          <td className="py-2.5 pl-4 pr-2 w-12 text-right font-mono text-xs text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap">
+                            {index + 1}
+                          </td>
                           <td className="py-2.5 px-4 font-mono text-[13px] font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                             @{acc.username}
                           </td>
@@ -770,7 +1027,10 @@ export function CompareWorkspace({
                           <td className="py-2.5 px-4 text-xs text-slate-500 dark:text-slate-400 text-right font-mono tabular-nums whitespace-nowrap">
                             {formatTimestamp(acc.timestamp)}
                           </td>
-                          <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          <td
+                            className="py-2.5 px-4 text-right whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"

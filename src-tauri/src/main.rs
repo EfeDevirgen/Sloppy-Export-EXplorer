@@ -4,5 +4,5 @@
 fn main() {
     tauri::Builder::default()
         .run(tauri::generate_context!())
-        .expect("error while running ArchiveDesk");
+        .expect("error while running Sloppy Export EXplorer (SEEX)");
 }

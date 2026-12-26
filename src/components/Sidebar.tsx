@@ -5,13 +5,12 @@ import {
   FolderUp,
   GitCompareArrows,
   Grid,
-  Moon,
-  Sun,
   User,
   Users,
   X,
 } from 'lucide-react';
 import type {
+  AppTheme,
   ParsedInstagramArchive,
   RestorationProgressMap,
   WorkspaceSection,
@@ -27,8 +26,8 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onRequestNewUpload: () => void;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
+  theme: AppTheme;
+  onChangeTheme: (theme: AppTheme) => void;
 }
 
 export function Sidebar({
@@ -41,7 +40,7 @@ export function Sidebar({
   onCloseMobile,
   onRequestNewUpload,
   theme,
-  onToggleTheme,
+  onChangeTheme,
 }: SidebarProps) {
   const totalPosts = archive ? archive.posts.length + archive.archivedPosts.length : 0;
   const totalStoriesReels = archive ? archive.stories.length + archive.reels.length : 0;
@@ -125,13 +124,18 @@ export function Sidebar({
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
       <div className="flex items-center justify-between h-14 px-5 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0" title="Sloppy Export EXplorer (SEEX)">
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-900 dark:bg-blue-600 text-white shrink-0">
             <Archive className="h-4 w-4" aria-hidden="true" />
           </div>
-          <span className="font-semibold tracking-tight text-slate-900 dark:text-slate-100 text-[15px] whitespace-nowrap">
-            ArchiveDesk
-          </span>
+          <div className="min-w-0 leading-tight">
+            <div className="font-bold tracking-tight text-slate-900 dark:text-slate-100 text-[15px] whitespace-nowrap">
+              SEEX
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+              Sloppy Export EXplorer
+            </div>
+          </div>
         </div>
         <button
           type="button"
@@ -251,27 +255,39 @@ export function Sidebar({
           </p>
         )}
 
-        {/* Appearance toggle */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-          <span className="text-xs text-slate-500 dark:text-slate-400">Appearance</span>
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap"
+        {/* Appearance 3-way selector: Light / Dark / AMOLED */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Theme</div>
+          <div
+            role="group"
+            aria-label="Select application theme"
+            className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800"
           >
-            {theme === 'dark' ? (
-              <>
-                <Sun className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                <span>Light Mode</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
-                <span>Dark Mode</span>
-              </>
-            )}
-          </button>
+            {(
+              [
+                { id: 'light', label: 'Light' },
+                { id: 'dark', label: 'Dark' },
+                { id: 'amoled', label: 'AMOLED' },
+              ] as const
+            ).map((opt) => {
+              const active = theme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeTheme(opt.id)}
+                  aria-pressed={active}
+                  className={`py-1.5 px-1.5 rounded-md text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
